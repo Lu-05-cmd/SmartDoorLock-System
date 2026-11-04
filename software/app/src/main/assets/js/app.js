@@ -528,6 +528,10 @@ window.initSmartLocks = function initSmartLocks() {
       editingDoorId = undefined;
       isClosingAddDoor = false;
       dialog.classList.remove('is-closing');
+      ['top', 'bottom', 'height'].forEach(property => {
+        dialog.style.removeProperty(property);
+      });
+      addDoorSheet.style.removeProperty('max-height');
       if (faceAccessOverlay) {
         faceAccessOverlay.hidden = true;
         faceAccessOverlay.classList.remove('is-closing');
@@ -564,6 +568,61 @@ window.initSmartLocks = function initSmartLocks() {
     let pendingPinFlow;
     let isSavingPin = false;
     let hasSavedPinCredential = false;
+
+    function syncDialogsToVisualViewport() {
+      const viewport = window.visualViewport;
+      if (!viewport) return;
+
+      const keyboardOpen = window.innerHeight - viewport.height > 120;
+      if (!keyboardOpen) {
+        [
+          [dialog, ['top', 'bottom', 'height']],
+          [pinSetupDialog, ['top', 'bottom', 'max-height']]
+        ].forEach(([element, properties]) => {
+          properties.forEach(property => element.style.removeProperty(property));
+        });
+        addDoorSheet.style.removeProperty('max-height');
+        return;
+      }
+
+      const viewportTop = viewport.offsetTop;
+      const viewportHeight = viewport.height;
+      const viewportBottom = viewportTop + viewportHeight;
+      const bottomInset = Math.max(0, window.innerHeight - viewportBottom);
+
+      if (dialog.open) {
+        dialog.style.top = `${viewportTop}px`;
+        dialog.style.bottom = `${bottomInset}px`;
+        dialog.style.height = 'auto';
+        addDoorSheet.style.maxHeight = `${Math.max(0, viewportHeight - 16)}px`;
+      }
+
+      if (pinSetupDialog.open) {
+        pinSetupDialog.style.bottom = 'auto';
+        pinSetupDialog.style.maxHeight = `${Math.max(0, viewportHeight - 16)}px`;
+        pinSetupDialog.style.top = `${viewportTop}px`;
+        window.requestAnimationFrame(() => {
+          if (!pinSetupDialog.open) return;
+          const currentViewport = window.visualViewport;
+          const currentTop = currentViewport?.offsetTop ?? viewportTop;
+          const currentHeight = currentViewport?.height ?? viewportHeight;
+          const dialogHeight = pinSetupDialog.getBoundingClientRect().height;
+          pinSetupDialog.style.top = `${currentTop + Math.max(0, currentHeight - dialogHeight)}px`;
+        });
+      }
+    }
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncDialogsToVisualViewport);
+      window.visualViewport.addEventListener('scroll', syncDialogsToVisualViewport);
+    }
+    window.addEventListener('resize', syncDialogsToVisualViewport);
+
+    pinSetupDialog.addEventListener('close', () => {
+      ['top', 'bottom', 'max-height'].forEach(property => {
+        pinSetupDialog.style.removeProperty(property);
+      });
+    });
 
     function closeFaceAccessOverlay() {
       if (!faceAccessOverlay || faceAccessOverlay.hidden) return Promise.resolve();
@@ -637,7 +696,7 @@ window.initSmartLocks = function initSmartLocks() {
     function updatePinSlots(input) {
       input.parentElement.querySelectorAll('[data-pin-slot]').forEach((slot, index) => {
         const hasDigit = index < input.value.length;
-        const isVisible = hasDigit && input.type === 'text';
+        const isVisible = hasDigit && input.dataset.pinVisible === 'true';
         slot.classList.toggle('is-filled', hasDigit);
         slot.classList.toggle('is-visible', isVisible);
         slot.textContent = isVisible ? input.value[index] : '';
@@ -649,7 +708,7 @@ window.initSmartLocks = function initSmartLocks() {
       pinSetupInput.value = '';
       pinSetupConfirm.value = '';
       [pinSetupInput, pinSetupConfirm].forEach(input => {
-        input.type = 'password';
+        input.dataset.pinVisible = 'false';
       });
       pinVisibilityButtons.forEach(button => {
         button.setAttribute('aria-pressed', 'false');
@@ -677,6 +736,7 @@ window.initSmartLocks = function initSmartLocks() {
       isClosingPinSetup = false;
       pinSetupDialog.showModal();
       pinSetupInput.focus();
+      syncDialogsToVisualViewport();
     }
 
     function closePinSetupDialog() {
@@ -736,8 +796,8 @@ window.initSmartLocks = function initSmartLocks() {
     pinVisibilityButtons.forEach(button => {
       button.addEventListener('click', () => {
         const input = pinSetupDialog.querySelector(`#${button.dataset.pinVisibility}`);
-        const isVisible = input.type === 'password';
-        input.type = isVisible ? 'text' : 'password';
+        const isVisible = input.dataset.pinVisible !== 'true';
+        input.dataset.pinVisible = String(isVisible);
         const label = `${isVisible ? 'Ẩn' : 'Hiện'} mã PIN${input === pinSetupConfirm ? ' xác nhận' : ''}`;
         button.setAttribute('aria-label', label);
         button.setAttribute('aria-pressed', String(isVisible));
